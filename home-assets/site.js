@@ -118,3 +118,102 @@ if (zoomableImages.length) {
     }
   });
 }
+
+const splashGroups = [...document.querySelectorAll('[data-splash-group]')];
+
+if (splashGroups.length) {
+  const diagnostic = document.createElement('div');
+  diagnostic.className = 'splash-diagnostic';
+  diagnostic.hidden = true;
+  diagnostic.setAttribute('role', 'dialog');
+  diagnostic.setAttribute('aria-label', 'Internal splash version review');
+  diagnostic.innerHTML = `
+    <small>Internal splash review</small>
+    <output class="splash-diagnostic-output" aria-live="polite"></output>
+    <button type="button" data-splash-previous aria-label="Previous splash version">←</button>
+    <button type="button" data-splash-next aria-label="Next splash version">→</button>
+    <button type="button" data-splash-close aria-label="Close splash review">×</button>`;
+  document.body.append(diagnostic);
+
+  const output = diagnostic.querySelector('.splash-diagnostic-output');
+  const previous = diagnostic.querySelector('[data-splash-previous]');
+  const next = diagnostic.querySelector('[data-splash-next]');
+  const close = diagnostic.querySelector('[data-splash-close]');
+  let activeGroup = null;
+  let activeIndex = 0;
+  let touchStartX = null;
+
+  const versionsFor = (group) => [...group.querySelectorAll(':scope > [data-splash-version]')];
+
+  const showVersion = (index) => {
+    if (!activeGroup) return;
+    const versions = versionsFor(activeGroup);
+    activeIndex = (index + versions.length) % versions.length;
+    versions.forEach((version, position) => { version.hidden = position !== activeIndex; });
+    const active = versions[activeIndex];
+    const employer = activeGroup.closest('.employer');
+    const employerName = employer?.querySelector('.employer-brand img')?.alt.replace(/ logo$/i, '') || 'Employer';
+    output.value = `${employerName} · v${active.dataset.splashVersion}/${versions.length} · ${active.dataset.splashLabel}`;
+  };
+
+  const restoreCanonical = (group) => {
+    if (!group) return;
+    const versions = versionsFor(group);
+    const canonicalIndex = versions.findIndex((version) => version.hasAttribute('data-splash-canonical'));
+    versions.forEach((version, position) => { version.hidden = position !== canonicalIndex; });
+  };
+
+  const dominantGroup = () => splashGroups.reduce((best, group) => {
+    const rect = group.closest('.employer-splash').getBoundingClientRect();
+    const visible = Math.max(0, Math.min(rect.bottom, innerHeight) - Math.max(rect.top, 0));
+    return visible > best.visible ? { group, visible } : best;
+  }, { group: splashGroups[0], visible: -1 }).group;
+
+  const openDiagnostic = () => {
+    activeGroup = dominantGroup();
+    activeGroup.closest('.employer-splash').classList.add('splash-diagnostic-target');
+    const versions = versionsFor(activeGroup);
+    activeIndex = Math.max(0, versions.findIndex((version) => version.hasAttribute('data-splash-canonical')));
+    diagnostic.hidden = false;
+    showVersion(activeIndex);
+    close.focus();
+  };
+
+  const closeDiagnostic = () => {
+    if (!activeGroup) return;
+    restoreCanonical(activeGroup);
+    activeGroup.closest('.employer-splash').classList.remove('splash-diagnostic-target');
+    activeGroup = null;
+    diagnostic.hidden = true;
+  };
+
+  previous.addEventListener('click', () => showVersion(activeIndex - 1));
+  next.addEventListener('click', () => showVersion(activeIndex + 1));
+  close.addEventListener('click', closeDiagnostic);
+
+  splashGroups.forEach((group) => {
+    restoreCanonical(group);
+    group.addEventListener('touchstart', (event) => {
+      if (group !== activeGroup) return;
+      touchStartX = event.changedTouches[0]?.clientX ?? null;
+    }, { passive: true });
+    group.addEventListener('touchend', (event) => {
+      if (group !== activeGroup || touchStartX === null) return;
+      const delta = (event.changedTouches[0]?.clientX ?? touchStartX) - touchStartX;
+      if (Math.abs(delta) >= 48) showVersion(activeIndex + (delta < 0 ? 1 : -1));
+      touchStartX = null;
+    }, { passive: true });
+  });
+
+  document.addEventListener('keydown', (event) => {
+    if (event.ctrlKey && event.altKey && event.key.toLowerCase() === 'v') {
+      event.preventDefault();
+      diagnostic.hidden ? openDiagnostic() : closeDiagnostic();
+      return;
+    }
+    if (diagnostic.hidden) return;
+    if (event.key === 'ArrowLeft') { event.preventDefault(); showVersion(activeIndex - 1); }
+    if (event.key === 'ArrowRight') { event.preventDefault(); showVersion(activeIndex + 1); }
+    if (event.key === 'Escape') { event.preventDefault(); closeDiagnostic(); }
+  });
+}
