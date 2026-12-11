@@ -142,6 +142,7 @@ if (splashGroups.length) {
   let activeGroup = null;
   let activeIndex = 0;
   let touchStartX = null;
+  let lastWheelAt = 0;
 
   const versionsFor = (group) => [...group.querySelectorAll(':scope > [data-splash-version]')];
 
@@ -190,6 +191,13 @@ if (splashGroups.length) {
   previous.addEventListener('click', () => showVersion(activeIndex - 1));
   next.addEventListener('click', () => showVersion(activeIndex + 1));
   close.addEventListener('click', closeDiagnostic);
+  diagnostic.addEventListener('wheel', (event) => {
+    event.preventDefault();
+    const now = Date.now();
+    if (Math.abs(event.deltaY) < 8 || now - lastWheelAt < 220) return;
+    lastWheelAt = now;
+    showVersion(activeIndex + (event.deltaY > 0 ? 1 : -1));
+  }, { passive: false });
 
   splashGroups.forEach((group) => {
     restoreCanonical(group);
